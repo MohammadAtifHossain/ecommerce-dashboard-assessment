@@ -1,0 +1,59 @@
+name: Autograding
+on: [push]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+          cache: 'npm'
+          
+      - name: Install dependencies
+        run: npm ci
+        
+      - name: Run React build test
+        run: npm run build
+        id: build_test
+        
+      - name: Check for required files
+        run: |
+          if [ ! -f "src/App.jsx" ]; then
+            echo "Missing src/App.jsx"
+            exit 1
+          fi
+          
+          if [ ! -f "src/components/ProductCard.jsx" ]; then
+            echo "Missing ProductCard component"
+            exit 1
+          fi
+          
+          echo "All required files present"
+        id: file_check
+        
+      - name: Check API call implementation
+        run: |
+          if ! grep -r "fetch\|useEffect\|async" src/ --include="*.jsx" --include="*.js" | grep -q "."; then
+            echo "No API fetching code found"
+            exit 1
+          else
+            echo "API fetching code detected"
+          fi
+        id: api_check
+        
+      - name: Check responsive design
+        run: |
+          if ! grep -r "@media\|flex\|grid" src/ --include="*.css" --include="*.jsx" --include="*.js" | grep -q "."; then
+            echo "No responsive design code found (but continuing)"
+          else
+            echo "Responsive design code detected"
+          fi
+        id: responsive_check
+        
+      - name: Run custom tests
+        run: npm test
+        id: unit_tests

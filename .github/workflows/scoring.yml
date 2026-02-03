@@ -1,0 +1,153 @@
+name: Scoring and Feedback
+on: [push]
+
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    outputs:
+      total_score: ${{ steps.calculate_score.outputs.total }}
+      feedback: ${{ steps.generate_feedback.outputs.feedback }}
+    
+    steps:
+      - uses: actions/checkout@v3
+      
+      - name: Initialize Score
+        id: init_score
+        run: echo "score=0" >> $GITHUB_OUTPUT
+        
+      - name: Check Build Success (20 points)
+        id: build_check
+        run: |
+          if npm run build 2>&1 | grep -q "build completed"; then
+            echo "Build successful: +20 points"
+            echo "build_score=20" >> $GITHUB_ENV
+          else
+            echo "Build failed: 0 points"
+            echo "build_score=0" >> $GITHUB_ENV
+          fi
+          
+      - name: Check API Integration (30 points)
+        id: api_integration
+        run: |
+          API_FILES=$(grep -r "fakestoreapi.com\|fetch\|axios" src/ | wc -l)
+          if [ $API_FILES -gt 0 ]; then
+            echo "API integration found: +30 points"
+            echo "api_score=30" >> $GITHUB_ENV
+          else
+            echo "No API integration: 0 points"
+            echo "api_score=0" >> $GITHUB_ENV
+          fi
+          
+      - name: Check Component Structure (20 points)
+        id: component_check
+        run: |
+          if [ -f "src/components/ProductCard.jsx" ] && [ -f "src/components/LoadingSpinner.jsx" ]; then
+            echo "Components structured well: +20 points"
+            echo "component_score=20" >> $GITHUB_ENV
+          else
+            echo "Missing some components: +10 points"
+            echo "component_score=10" >> $GITHUB_ENV
+          fi
+          
+      - name: Check Responsive Design (15 points)
+        id: responsive_check
+        run: |
+          MEDIA_QUERIES=$(grep -r "@media" src/ | wc -l)
+          FLEX_GRID=$(grep -r "flex\|grid" src/ | wc -l)
+          
+          if [ $MEDIA_QUERIES -gt 0 ] && [ $FLEX_GRID -gt 2 ]; then
+            echo "Good responsive design: +15 points"
+            echo "responsive_score=15" >> $GITHUB_ENV
+          elif [ $FLEX_GRID -gt 0 ]; then
+            echo "Basic responsive design: +8 points"
+            echo "responsive_score=8" >> $GITHUB_ENV
+          else
+            echo "No responsive design: 0 points"
+            echo "responsive_score=0" >> $GITHUB_ENV
+          fi
+          
+      - name: Check Error Handling (15 points)
+        id: error_handling
+        run: |
+          ERROR_HANDLING=$(grep -r "catch\|error\|try" src/ | wc -l)
+          if [ $ERROR_HANDLING -gt 2 ]; then
+            echo "Good error handling: +15 points"
+            echo "error_score=15" >> $GITHUB_ENV
+          elif [ $ERROR_HANDLING -gt 0 ]; then
+            echo "Basic error handling: +7 points"
+            echo "error_score=7" >> $GITHUB_ENV
+          else
+            echo "No error handling: 0 points"
+            echo "error_score=0" >> $GITHUB_ENV
+          fi
+          
+      - name: Calculate Total Score
+        id: calculate_score
+        run: |
+          TOTAL=$(( $build_score + $api_score + $component_score + $responsive_score + $error_score ))
+          echo "total=$TOTAL" >> $GITHUB_OUTPUT
+          echo "TOTAL SCORE: $TOTAL/100"
+          
+          # Create score badge
+          if [ $TOTAL -ge 80 ]; then
+            GRADE="A"
+            COLOR="green"
+          elif [ $TOTAL -ge 60 ]; then
+            GRADE="B"
+            COLOR="yellow"
+          elif [ $TOTAL -ge 40 ]; then
+            GRADE="C"
+            COLOR="orange"
+          else
+            GRADE="D"
+            COLOR="red"
+          fi
+          
+          echo "grade=$GRADE" >> $GITHUB_OUTPUT
+          echo "color=$COLOR" >> $GITHUB_OUTPUT
+          
+      - name: Generate Feedback Report
+        id: generate_feedback
+        run: |
+          FEEDBACK="# Assessment Results\n\n"
+          FEEDBACK+="## Score: ${{ env.total_score }}/100\n\n"
+          FEEDBACK+="### Breakdown:\n"
+          FEEDBACK+="- Build: ${{ env.build_score }}/20\n"
+          FEEDBACK+="- API Integration: ${{ env.api_score }}/30\n"
+          FEEDBACK+="- Component Structure: ${{ env.component_score }}/20\n"
+          FEEDBACK+="- Responsive Design: ${{ env.responsive_score }}/15\n"
+          FEEDBACK+="- Error Handling: ${{ env.error_score }}/15\n\n"
+          
+          if [ ${{ env.api_score }} -eq 0 ]; then
+            FEEDBACK+="**CRITICAL**: No API integration found. This is a core requirement.\n\n"
+          fi
+          
+          if [ ${{ env.build_score }} -eq 0 ]; then
+            FEEDBACK+="**FAIL**: Project does not build. Check for syntax errors.\n\n"
+          fi
+          
+          FEEDBACK+="## Next Steps:\n"
+          FEEDBACK+="1. Review your implementation against requirements\n"
+          FEEDBACK+="2. Check for any console errors\n"
+          FEEDBACK+="3. Ensure responsive design on mobile/tablet\n"
+          
+          echo "feedback<<EOF" >> $GITHUB_OUTPUT
+          echo "$FEEDBACK" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+          
+      - name: Create Score Comment
+        uses: actions/github-script@v6
+        with:
+          script: |
+            const score = ${{ steps.calculate_score.outputs.total }};
+            const grade = "${{ steps.calculate_score.outputs.grade }}";
+            const color = "${{ steps.calculate_score.outputs.color }}";
+            const feedback = `${{ steps.generate_feedback.outputs.feedback }}`;
+            
+            // Create a comment on the PR
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `## Assessment Results\n\n**Score: ${score}/100**\n\n**Grade: ${grade}**\n\n${feedback}\n\n*Auto-generated feedback*`
+            });

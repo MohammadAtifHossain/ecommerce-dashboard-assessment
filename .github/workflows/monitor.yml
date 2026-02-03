@@ -1,0 +1,18 @@
+name: Submission Monitor
+on:
+  workflow_run:
+    workflows: ["Autograding"]
+    types:
+      - completed
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate Submission Report
+        run: |
+          echo "# Daily Submission Report" >> report.md
+          echo "Date: $(date)" >> report.md
+          echo "Total submissions today: {{count}}" >> report.md
+          echo "Average score: {{average}}" >> report.md
+          echo "Top performers: {{top5}}" >> report.md
